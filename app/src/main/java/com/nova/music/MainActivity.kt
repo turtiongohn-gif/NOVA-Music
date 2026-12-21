@@ -29,9 +29,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import android.content.ComponentName
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -52,7 +56,14 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun NovaMusicApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val player = remember { ExoPlayer.Builder(context).build() }
+    var player by remember { mutableStateOf<MediaController?>(null) }
+    val controllerFuture = remember(context) {
+        MediaController.Builder(context, SessionToken(context, ComponentName(context, NovaPlaybackService::class.java))).buildAsync()
+    }
+    DisposableEffect(controllerFuture) {
+        controllerFuture.addListener({ runCatching { player = controllerFuture.get() } }, MoreExecutors.directExecutor())
+        onDispose { MediaController.releaseFuture(controllerFuture) }
+    }
     var tracks by remember { mutableStateOf(emptyList<Track>()) }
     var query by remember { mutableStateOf("") }
     var tab by remember { mutableStateOf("Главная") }
@@ -92,19 +103,24 @@ private fun NovaMusicApp() {
         if (permissionGranted) loadTracks() else permissionLauncher.launch(permission)
     }
     DisposableEffect(player) {
+        val activePlayer = player ?: return@DisposableEffect onDispose { }
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
         }
-        player.addListener(listener)
-        onDispose { player.removeListener(listener); player.release() }
+        activePlayer.addListener(listener)
+        onDispose { activePlayer.removeListener(listener) }
     }
 
     fun play(track: Track) {
         current = track
         val index = tracks.indexOf(track).coerceAtLeast(0)
-        player.setMediaItems(tracks.map { MediaItem.fromUri(it.uri) }, index, 0L)
-        player.prepare()
-        player.play()
+        player?.setMediaItems(tracks.map { trackItem ->
+            MediaItem.Builder().setUri(trackItem.uri).setMediaMetadata(
+                MediaMetadata.Builder().setTitle(trackItem.title).setArtist(trackItem.artist).build()
+            ).build()
+        }, index, 0L)
+        player?.prepare()
+        player?.play()
     }
 
     val visibleTracks = tracks.filter { it.title.contains(query, true) || it.artist.contains(query, true) }
@@ -175,10 +191,10 @@ private fun NovaMusicApp() {
                         Text(track.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         Text(track.artist, color = Muted, fontSize = 12.sp, maxLines = 1)
                     }
-                    IconButton(onClick = { if (playing) player.pause() else player.play() }) { Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = Accent) }
-                    IconButton(onClick = { player.seekToNextMediaItem() }) { Icon(Icons.Rounded.SkipNext, null, tint = Color.White) }
+                    IconButton(onClick = { if (playing) player?.pause() else player?.play() }) { Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = Accent) }
+                    IconButton(onClick = { player?.seekToNextMediaItem() }) { Icon(Icons.Rounded.SkipNext, null, tint = Color.White) }
                 }
-                Slider(value = if (player.duration > 0) player.currentPosition.toFloat().coerceIn(0f, player.duration.toFloat()) / player.duration.toFloat() else 0f, onValueChange = { if (player.duration > 0) player.seekTo((it * player.duration).toLong()) }, colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent))
+                Slider(value = if ((player?.duration ?: 0L) > 0) (player?.currentPosition ?: 0L).toFloat().coerceIn(0f, (player?.duration ?: 1L).toFloat()) / (player?.duration ?: 1L).toFloat() else 0f, onValueChange = { if ((player?.duration ?: 0L) > 0) player?.seekTo((it * (player?.duration ?: 0L)).toLong()) }, colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent))
             }
         }
 
