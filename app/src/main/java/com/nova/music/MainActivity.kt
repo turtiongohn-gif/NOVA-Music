@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -38,6 +39,7 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
 
 private val Night = Color(0xFF0B0B10)
 private val Panel = Color(0xFF191923)
@@ -75,6 +77,20 @@ private fun NovaMusicApp() {
     var showCreatePlaylist by remember { mutableStateOf(false) }
     var playlistName by remember { mutableStateOf("") }
     var savedPlaylists by remember { mutableStateOf(mapOf<String, List<Track>>()) }
+    var progress by remember { mutableFloatStateOf(0f) }
+    val importAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val added = uris.mapNotNull { uri ->
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                var name = "Аудиофайл"
+                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) name = cursor.getString(0) ?: name
+                }
+                Track(uri.toString().hashCode().toLong(), name.substringBeforeLast(".", name), "Импортированный файл", uri, 0L)
+            }.getOrNull()
+        }
+        if (added.isNotEmpty()) tracks = (tracks + added).distinctBy { it.uri }
+    }
 
     fun loadTracks() {
         val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
@@ -106,9 +122,20 @@ private fun NovaMusicApp() {
         val activePlayer = player ?: return@DisposableEffect onDispose { }
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                val id = mediaItem?.mediaId?.toLongOrNull()
+                current = tracks.firstOrNull { it.id == id }
+            }
         }
         activePlayer.addListener(listener)
         onDispose { activePlayer.removeListener(listener) }
+    }
+    LaunchedEffect(player, playing) {
+        while (playing) {
+            val duration = player?.duration ?: 0L
+            progress = if (duration > 0L) ((player?.currentPosition ?: 0L).toFloat() / duration).coerceIn(0f, 1f) else 0f
+            delay(500)
+        }
     }
 
     fun play(track: Track) {
@@ -149,6 +176,7 @@ private fun NovaMusicApp() {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
                     Text("Плейлисты", color = Accent, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.weight(1f))
+                    TextButton(onClick = { importAudio.launch(arrayOf("audio/*")) }) { Text("Импорт") }
                     TextButton(onClick = { showCreatePlaylist = true }) { Text("+ Создать") }
                 }
                 if (savedPlaylists.isEmpty()) Text("Добавляй треки через кнопку + в списке музыки.", color = Muted)
@@ -194,7 +222,8 @@ private fun NovaMusicApp() {
                     IconButton(onClick = { if (playing) player?.pause() else player?.play() }) { Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = Accent) }
                     IconButton(onClick = { player?.seekToNextMediaItem() }) { Icon(Icons.Rounded.SkipNext, null, tint = Color.White) }
                 }
-                Slider(value = if ((player?.duration ?: 0L) > 0) (player?.currentPosition ?: 0L).toFloat().coerceIn(0f, (player?.duration ?: 1L).toFloat()) / (player?.duration ?: 1L).toFloat() else 0f, onValueChange = { if ((player?.duration ?: 0L) > 0) player?.seekTo((it * (player?.duration ?: 0L)).toLong()) }, colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent))
+                Slider(value = progress, onValueChange = { progress = it; if ((player?.duration ?: 0L) > 0) player?.seekTo((it * (player?.duration ?: 0L)).toLong()) }, colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent))
+                Text("${((player?.currentPosition ?: 0L) / 1000)} сек · ${((player?.duration ?: 0L) / 1000)} сек", color = Muted, fontSize = 10.sp)
             }
         }
 
