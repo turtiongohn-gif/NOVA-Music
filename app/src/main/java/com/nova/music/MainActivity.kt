@@ -12,6 +12,21 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -167,7 +182,7 @@ private fun NovaMusicApp() {
     }
 
     val visibleTracks = tracks.filter { it.title.contains(query, true) || it.artist.contains(query, true) }
-    Column(Modifier.fillMaxSize().background(Night).padding(horizontal = 18.dp)) {
+    Column(Modifier.fillMaxSize().background(Night).padding(horizontal = 18.dp).animateContentSize(tween(420, easing = FastOutSlowInEasing))) {
         Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Column {
                 Text("NOVA", color = Color.White, fontSize = 29.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 3.sp)
@@ -267,7 +282,7 @@ private fun NovaMusicApp() {
                 Text("ТВОЯ МУЗЫКА.", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
                 Text("ТВОИ ПРАВИЛА.", color = Accent, fontSize = 27.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(20.dp))
-                Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(24.dp)).padding(20.dp)) {
+                Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(24.dp)).padding(20.dp).animateContentSize(tween(500))) {
                     Text("NOVA PLAYER", color = Accent, letterSpacing = 2.sp, fontSize = 11.sp)
                     Spacer(Modifier.height(8.dp))
                     Text("Локальная музыка. Без лишнего.", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -285,12 +300,15 @@ private fun NovaMusicApp() {
             }
         }
 
-        current?.let { track ->
-            Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp).background(Color(0xFF282238), RoundedCornerShape(18.dp)).padding(12.dp)) {
+        AnimatedVisibility(visible = current != null, enter = fadeIn(tween(350)) + slideInVertically(initialOffsetY = { it / 2 }, animationSpec = tween(420)) + scaleIn(initialScale = 0.96f), exit = fadeOut(tween(220))) {
+            current?.let { track ->
+            Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp).background(Color(0xFF282238), RoundedCornerShape(18.dp)).padding(12.dp).animateContentSize()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(track.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         Text(track.artist, color = Muted, fontSize = 12.sp, maxLines = 1)
+                        Spacer(Modifier.height(5.dp))
+                        AnimatedEqualizer(active = playing, tint = Accent)
                     }
                     IconButton(onClick = { if (playing) player?.pause() else player?.play() }) { Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = Accent) }
                     IconButton(onClick = { player?.seekToNextMediaItem() }) { Icon(Icons.Rounded.SkipNext, null, tint = Color.White) }
@@ -298,13 +316,16 @@ private fun NovaMusicApp() {
                 Slider(value = progress, onValueChange = { progress = it; if ((player?.duration ?: 0L) > 0) player?.seekTo((it * (player?.duration ?: 0L)).toLong()) }, colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent))
                 Text("${((player?.currentPosition ?: 0L) / 1000)} сек · ${((player?.duration ?: 0L) / 1000)} сек", color = Muted, fontSize = 10.sp)
             }
+            }
         }
 
         Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(20.dp)).padding(vertical = 10.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
             listOf("Главная" to Icons.Rounded.Home, "Поиск" to Icons.Rounded.Search, "Библиотека" to Icons.Rounded.LibraryMusic, "Профиль" to Icons.Rounded.Person, "Настройки" to Icons.Rounded.Settings).forEach { (name, icon) ->
+                val selected = tab == name
+                val navScale by animateFloatAsState(if (selected) 1.16f else 1f, tween(260), label = "navScale")
                 Column(Modifier.clickable { tab = name }.padding(horizontal = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(icon, null, tint = if (tab == name) Accent else Muted)
-                    Text(name, color = if (tab == name) Accent else Muted, fontSize = 10.sp)
+                    Icon(icon, null, tint = if (selected) Accent else Muted, modifier = Modifier.scale(navScale))
+                    Text(name, color = if (selected) Accent else Muted, fontSize = 10.sp)
                 }
             }
         }
@@ -372,7 +393,7 @@ private fun TrackList(items: List<Track>, favorites: Set<Long>, onPlay: (Track) 
     }
     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
         items(items, key = { it.id }) { track ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).background(Panel, RoundedCornerShape(14.dp)).clickable { onPlay(track) }.padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).background(Panel, RoundedCornerShape(14.dp)).animateContentSize(tween(260)).clickable { onPlay(track) }.padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(42.dp).background(Color(0xFF30234F), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.MusicNote, null, tint = Accent)
                 }
@@ -383,6 +404,29 @@ private fun TrackList(items: List<Track>, favorites: Set<Long>, onPlay: (Track) 
                 IconButton(onClick = { onFavorite(track.id) }) { Icon(if (track.id in favorites) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, null, tint = if (track.id in favorites) Accent else Muted) }
                 IconButton(onClick = { onAdd(track) }) { Icon(Icons.Rounded.Add, "Добавить в текущий список", tint = Muted) }
             }
+        }
+    }
+}
+
+
+@Composable
+private fun AnimatedEqualizer(active: Boolean, tint: Color) {
+    val transition = rememberInfiniteTransition(label = "nova_equalizer")
+    val heights = (0 until 5).map { index ->
+        val animated by transition.animateFloat(
+            initialValue = 4f,
+            targetValue = if (active) (12f + (index % 3) * 5f) else 4f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 380 + index * 95, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "bar_$index"
+        )
+        animated
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+        heights.forEach { height ->
+            Box(Modifier.width(3.dp).height(height.dp).background(tint.copy(alpha = if (active) 1f else 0.45f), RoundedCornerShape(4.dp)))
         }
     }
 }
