@@ -41,9 +41,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 
-private val Night = Color(0xFF0B0B10)
-private val Panel = Color(0xFF191923)
-private val Accent = Color(0xFFA78BFA)
+private var Night by mutableStateOf(Color(0xFF0B0B10))
+private var Panel by mutableStateOf(Color(0xFF191923))
+private var Accent by mutableStateOf(Color(0xFFA78BFA))
 private val Muted = Color(0xFF9995A8)
 
 data class Track(val id: Long, val title: String, val artist: String, val uri: android.net.Uri, val duration: Long)
@@ -65,6 +65,22 @@ private fun NovaMusicApp() {
     DisposableEffect(controllerFuture) {
         controllerFuture.addListener({ runCatching { player = controllerFuture.get() } }, MoreExecutors.directExecutor())
         onDispose { MediaController.releaseFuture(controllerFuture) }
+    }
+    val prefs = remember(context) { context.getSharedPreferences("nova_settings", android.content.Context.MODE_PRIVATE) }
+    var profileName by remember { mutableStateOf(prefs.getString("profile_name", "") ?: "") }
+    var profileBio by remember { mutableStateOf(prefs.getString("profile_bio", "") ?: "") }
+    var profileGenres by remember { mutableStateOf(prefs.getString("profile_genres", "") ?: "") }
+    var accentChoice by remember { mutableStateOf(prefs.getString("accent", "Фиолетовый") ?: "Фиолетовый") }
+    var lightMode by remember { mutableStateOf(prefs.getBoolean("light_mode", false)) }
+    LaunchedEffect(Unit) {
+        Accent = when (accentChoice) {
+            "Синий" -> Color(0xFF69A7FF)
+            "Розовый" -> Color(0xFFFF78B7)
+            "Зелёный" -> Color(0xFF65D6A4)
+            else -> Color(0xFFA78BFA)
+        }
+        Night = if (lightMode) Color(0xFFF4F2F8) else Color(0xFF0B0B10)
+        Panel = if (lightMode) Color(0xFFFFFFFF) else Color(0xFF191923)
     }
     var tracks by remember { mutableStateOf(emptyList<Track>()) }
     var query by remember { mutableStateOf("") }
@@ -171,6 +187,63 @@ private fun NovaMusicApp() {
                 Spacer(Modifier.height(14.dp))
                 TrackList(visibleTracks, favorites, onPlay = ::play, onFavorite = { id -> favorites = if (id in favorites) favorites - id else favorites + id }, onAdd = { playlist = playlist + it })
             }
+            "Профиль" -> {
+                Text("Твой профиль", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(18.dp))
+                Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(22.dp)).padding(18.dp)) {
+                    Box(Modifier.size(76.dp).background(Accent.copy(alpha = 0.18f), CircleShape), contentAlignment = Alignment.Center) {
+                        Text(profileName.trim().take(1).uppercase().ifBlank { "N" }, color = Accent, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    OutlinedTextField(value = profileName, onValueChange = { profileName = it }, label = { Text("Имя") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = profileBio, onValueChange = { profileBio = it }, label = { Text("О себе") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = profileGenres, onValueChange = { profileGenres = it }, label = { Text("Любимые жанры") }, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(10.dp))
+                    Button(onClick = {
+                        prefs.edit().putString("profile_name", profileName).putString("profile_bio", profileBio).putString("profile_genres", profileGenres).apply()
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Сохранить профиль") }
+                    Text("Профиль хранится на этом устройстве. Аккаунт и синхронизация пока не подключены.", color = Muted, fontSize = 11.sp)
+                }
+            }
+            "Настройки" -> {
+                Text("Кастомизация", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(16.dp))
+                Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(20.dp)).padding(16.dp)) {
+                    Text("Цвет акцента", color = Color.White, fontWeight = FontWeight.Bold)
+                    listOf("Фиолетовый", "Синий", "Розовый", "Зелёный").forEach { choice ->
+                        Row(Modifier.fillMaxWidth().clickable {
+                            accentChoice = choice
+                            Accent = when (choice) {
+                                "Синий" -> Color(0xFF69A7FF)
+                                "Розовый" -> Color(0xFFFF78B7)
+                                "Зелёный" -> Color(0xFF65D6A4)
+                                else -> Color(0xFFA78BFA)
+                            }
+                            prefs.edit().putString("accent", choice).apply()
+                        }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(22.dp).background(when (choice) {
+                                "Синий" -> Color(0xFF69A7FF)
+                                "Розовый" -> Color(0xFFFF78B7)
+                                "Зелёный" -> Color(0xFF65D6A4)
+                                else -> Color(0xFFA78BFA)
+                            }, CircleShape))
+                            Text("  $choice", color = Color.White, modifier = Modifier.weight(1f))
+                            if (accentChoice == choice) Icon(Icons.Rounded.Check, null, tint = Accent)
+                        }
+                    }
+                    Divider(color = Muted.copy(alpha = 0.25f), modifier = Modifier.padding(vertical = 8.dp))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Светлая тема", color = Color.White, modifier = Modifier.weight(1f))
+                        Switch(checked = lightMode, onCheckedChange = {
+                            lightMode = it
+                            Night = if (it) Color(0xFFF4F2F8) else Color(0xFF0B0B10)
+                            Panel = if (it) Color.White else Color(0xFF191923)
+                            prefs.edit().putBoolean("light_mode", it).apply()
+                        })
+                    }
+                    Text("Настройки сохраняются на устройстве.", color = Muted, fontSize = 11.sp)
+                }
+            }
             "Библиотека" -> {
                 Text("Твоя библиотека", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
@@ -228,8 +301,8 @@ private fun NovaMusicApp() {
         }
 
         Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(20.dp)).padding(vertical = 10.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-            listOf("Главная" to Icons.Rounded.Home, "Поиск" to Icons.Rounded.Search, "Библиотека" to Icons.Rounded.LibraryMusic).forEach { (name, icon) ->
-                Column(Modifier.clickable { tab = name }.padding(horizontal = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            listOf("Главная" to Icons.Rounded.Home, "Поиск" to Icons.Rounded.Search, "Библиотека" to Icons.Rounded.LibraryMusic, "Профиль" to Icons.Rounded.Person, "Настройки" to Icons.Rounded.Settings).forEach { (name, icon) ->
+                Column(Modifier.clickable { tab = name }.padding(horizontal = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(icon, null, tint = if (tab == name) Accent else Muted)
                     Text(name, color = if (tab == name) Accent else Muted, fontSize = 10.sp)
                 }
