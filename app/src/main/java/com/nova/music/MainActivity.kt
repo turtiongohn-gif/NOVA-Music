@@ -142,7 +142,7 @@ private fun NovaMusicApp() {
         current = track
         val index = tracks.indexOf(track).coerceAtLeast(0)
         player?.setMediaItems(tracks.map { trackItem ->
-            MediaItem.Builder().setUri(trackItem.uri).setMediaMetadata(
+            MediaItem.Builder().setMediaId(trackItem.id.toString()).setUri(trackItem.uri).setMediaMetadata(
                 MediaMetadata.Builder().setTitle(trackItem.title).setArtist(trackItem.artist).build()
             ).build()
         }, index, 0L)
