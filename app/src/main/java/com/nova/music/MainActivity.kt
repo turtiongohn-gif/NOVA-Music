@@ -1,212 +1,221 @@
 package com.nova.music
 
+import android.Manifest
+import android.content.ContentUris
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val Night = Color(0xFF0B0B10)
-private val Panel = Color(0xFF171720)
+private val Panel = Color(0xFF191923)
 private val Accent = Color(0xFFA78BFA)
-private val Muted = Color(0xFF9693A5)
+private val Muted = Color(0xFF9995A8)
+
+data class Track(val id: Long, val title: String, val artist: String, val uri: android.net.Uri, val duration: Long)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent {
-            MaterialTheme {
-                NovaMusicApp()
-            }
-        }
+        setContent { MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Night, surface = Panel)) { NovaMusicApp() } }
     }
 }
 
 @Composable
 private fun NovaMusicApp() {
-    var selectedTab by remember { mutableIntStateOf(0) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val player = remember { ExoPlayer.Builder(context).build() }
+    var tracks by remember { mutableStateOf(emptyList<Track>()) }
+    var query by remember { mutableStateOf("") }
+    var tab by remember { mutableStateOf("Главная") }
+    var current by remember { mutableStateOf<Track?>(null) }
+    var playing by remember { mutableStateOf(false) }
+    var permissionGranted by remember { mutableStateOf(false) }
+    var favorites by remember { mutableStateOf(setOf<Long>()) }
+    var playlist by remember { mutableStateOf(listOf<Track>()) }
+    var showCreatePlaylist by remember { mutableStateOf(false) }
+    var playlistName by remember { mutableStateOf("") }
+    var savedPlaylists by remember { mutableStateOf(mapOf<String, List<Track>>()) }
 
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = Night
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 22.dp, vertical = 24.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column {
-                    Text(
-                        text = "NOVA",
-                        color = Color.White,
-                        fontSize = 30.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 3.sp
-                    )
-                    Text(
-                        text = "MUSIC",
-                        color = Accent,
-                        fontSize = 11.sp,
-                        letterSpacing = 4.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .background(Panel, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.Search, contentDescription = "Search", tint = Color.White)
-                }
+    fun loadTracks() {
+        val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        val projection = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.DURATION)
+        val found = mutableListOf<Track>()
+        context.contentResolver.query(collection, projection, "${MediaStore.Audio.Media.IS_MUSIC} != 0", null, MediaStore.Audio.Media.TITLE + " COLLATE NOCASE ASC")?.use { cursor ->
+            val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+            val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+            val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+            val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(idCol)
+                found += Track(id, cursor.getString(titleCol) ?: "Без названия", cursor.getString(artistCol) ?: "Неизвестный исполнитель", ContentUris.withAppendedId(collection, id), cursor.getLong(durationCol))
             }
+        }
+        tracks = found
+    }
 
-            Spacer(Modifier.height(34.dp))
+    val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        permissionGranted = granted
+        if (granted) loadTracks()
+    }
+    LaunchedEffect(Unit) {
+        permissionGranted = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+        if (permissionGranted) loadTracks() else permissionLauncher.launch(permission)
+    }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
+        }
+        player.addListener(listener)
+        onDispose { player.removeListener(listener); player.release() }
+    }
 
-            Text(
-                text = "ТВОЯ МУЗЫКА.",
-                color = Color.White,
-                fontSize = 27.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = "ТВОИ ПРАВИЛА.",
-                color = Accent,
-                fontSize = 27.sp,
-                fontWeight = FontWeight.Bold
-            )
+    fun play(track: Track) {
+        current = track
+        val index = tracks.indexOf(track).coerceAtLeast(0)
+        player.setMediaItems(tracks.map { MediaItem.fromUri(it.uri) }, index, 0L)
+        player.prepare()
+        player.play()
+    }
 
-            Spacer(Modifier.height(28.dp))
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        brush = androidx.compose.ui.graphics.Brush.linearGradient(
-                            listOf(Color(0xFF30234F), Color(0xFF171720))
-                        ),
-                        shape = RoundedCornerShape(26.dp)
-                    )
-                    .padding(22.dp)
-            ) {
-                Column {
-                    Text("NOVA EXPERIENCE", color = Accent, fontSize = 11.sp, letterSpacing = 2.sp)
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        "Открой звук
-по-новому",
-                        color = Color.White,
-                        fontSize = 25.sp,
-                        fontWeight = FontWeight.Bold,
-                        lineHeight = 31.sp
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "Твоя музыкальная библиотека начинается здесь.",
-                        color = Color(0xFFCBC6D8),
-                        fontSize = 13.sp
-                    )
-                }
+    val visibleTracks = tracks.filter { it.title.contains(query, true) || it.artist.contains(query, true) }
+    Column(Modifier.fillMaxSize().background(Night).padding(horizontal = 18.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Column {
+                Text("NOVA", color = Color.White, fontSize = 29.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 3.sp)
+                Text("MUSIC", color = Accent, fontSize = 11.sp, letterSpacing = 4.sp, fontWeight = FontWeight.Bold)
             }
+            Text("0.2.0", color = Muted, fontSize = 12.sp)
+        }
 
-            Spacer(Modifier.height(30.dp))
-
-            Text("БЫСТРЫЙ ДОСТУП", color = Muted, fontSize = 11.sp, letterSpacing = 2.sp)
-            Spacer(Modifier.height(14.dp))
-
-            listOf(
-                "Любимые треки" to "Сохраняй то, что цепляет",
-                "Моя библиотека" to "Альбомы, исполнители и плейлисты",
-                "Недавно слушал" to "Вернись к музыке в один тап"
-            ).forEachIndexed { index, item ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 10.dp)
-                        .background(Panel, RoundedCornerShape(18.dp))
-                        .clickable { selectedTab = index + 1 }
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = when (index) {
-                            0 -> Icons.Rounded.FavoriteBorder
-                            1 -> Icons.Rounded.LibraryMusic
-                            else -> Icons.Rounded.Album
-                        },
-                        contentDescription = null,
-                        tint = Accent,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Column(Modifier.padding(start = 14.dp)) {
-                        Text(item.first, color = Color.White, fontWeight = FontWeight.SemiBold)
-                        Text(item.second, color = Muted, fontSize = 12.sp)
+        when (tab) {
+            "Поиск" -> {
+                Text("Найди свой звук", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(14.dp))
+                BasicTextField(value = query, onValueChange = { query = it }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).padding(16.dp),
+                    textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 16.sp),
+                    decorationBox = { inner -> if (query.isEmpty()) Text("Название или исполнитель", color = Muted); inner() })
+                Spacer(Modifier.height(14.dp))
+                TrackList(visibleTracks, favorites, onPlay = ::play, onFavorite = { id -> favorites = if (id in favorites) favorites - id else favorites + id }, onAdd = { playlist = playlist + it })
+            }
+            "Библиотека" -> {
+                Text("Твоя библиотека", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+                    Text("Плейлисты", color = Accent, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = { showCreatePlaylist = true }) { Text("+ Создать") }
+                }
+                if (savedPlaylists.isEmpty()) Text("Добавляй треки через кнопку + в списке музыки.", color = Muted)
+                savedPlaylists.forEach { (name, songs) ->
+                    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).background(Panel, RoundedCornerShape(14.dp)).clickable { playlist = songs }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.QueueMusic, null, tint = Accent)
+                        Text("  $name · ${songs.size} трек(ов)", color = Color.White)
                     }
                 }
+                Spacer(Modifier.height(12.dp))
+                Text("Все треки · ${tracks.size}", color = Muted)
+                TrackList(tracks, favorites, onPlay = ::play, onFavorite = { id -> favorites = if (id in favorites) favorites - id else favorites + id }, onAdd = { playlist = playlist + it })
             }
-
-            Spacer(Modifier.weight(1f))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Panel, RoundedCornerShape(22.dp))
-                    .padding(vertical = 14.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                listOf(
-                    Icons.Rounded.Home,
-                    Icons.Rounded.Search,
-                    Icons.Rounded.LibraryMusic
-                ).forEachIndexed { index, icon ->
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = if (selectedTab == index) Accent else Muted,
-                        modifier = Modifier
-                            .size(25.dp)
-                            .clickable { selectedTab = index }
-                    )
+            else -> {
+                Text("ТВОЯ МУЗЫКА.", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+                Text("ТВОИ ПРАВИЛА.", color = Accent, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(20.dp))
+                Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(24.dp)).padding(20.dp)) {
+                    Text("NOVA PLAYER", color = Accent, letterSpacing = 2.sp, fontSize = 11.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Локальная музыка. Без лишнего.", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Text("Найдено треков: ${tracks.size}", color = Muted, modifier = Modifier.padding(top = 6.dp))
                 }
+                Spacer(Modifier.height(20.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Недавно добавленные", color = Color.White, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = { tab = "Библиотека" }) { Text("Вся музыка") }
+                }
+                TrackList(tracks.take(8), favorites, onPlay = ::play, onFavorite = { id -> favorites = if (id in favorites) favorites - id else favorites + id }, onAdd = { playlist = playlist + it })
+            }
+        }
+
+        current?.let { track ->
+            Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp).background(Color(0xFF282238), RoundedCornerShape(18.dp)).padding(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(track.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text(track.artist, color = Muted, fontSize = 12.sp, maxLines = 1)
+                    }
+                    IconButton(onClick = { if (playing) player.pause() else player.play() }) { Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = Accent) }
+                    IconButton(onClick = { player.seekToNextMediaItem() }) { Icon(Icons.Rounded.SkipNext, null, tint = Color.White) }
+                }
+                Slider(value = if (player.duration > 0) player.currentPosition.toFloat().coerceIn(0f, player.duration.toFloat()) / player.duration.toFloat() else 0f, onValueChange = { if (player.duration > 0) player.seekTo((it * player.duration).toLong()) }, colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent))
+            }
+        }
+
+        Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(20.dp)).padding(vertical = 10.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+            listOf("Главная" to Icons.Rounded.Home, "Поиск" to Icons.Rounded.Search, "Библиотека" to Icons.Rounded.LibraryMusic).forEach { (name, icon) ->
+                Column(Modifier.clickable { tab = name }.padding(horizontal = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(icon, null, tint = if (tab == name) Accent else Muted)
+                    Text(name, color = if (tab == name) Accent else Muted, fontSize = 10.sp)
+                }
+            }
+        }
+    }
+
+    if (showCreatePlaylist) {
+        AlertDialog(onDismissRequest = { showCreatePlaylist = false }, title = { Text("Новый плейлист") },
+            text = { OutlinedTextField(value = playlistName, onValueChange = { playlistName = it }, label = { Text("Название") }) },
+            confirmButton = { TextButton(onClick = { if (playlistName.isNotBlank()) { savedPlaylists = savedPlaylists + (playlistName.trim() to playlist); playlistName = ""; showCreatePlaylist = false } }) { Text("Создать") } },
+            dismissButton = { TextButton(onClick = { showCreatePlaylist = false }) { Text("Отмена") } })
+    }
+}
+
+@Composable
+private fun TrackList(items: List<Track>, favorites: Set<Long>, onPlay: (Track) -> Unit, onFavorite: (Long) -> Unit, onAdd: (Track) -> Unit) {
+    if (items.isEmpty()) {
+        Text("Музыка не найдена. Разреши доступ к аудио или добавь файлы на устройство.", color = Muted, modifier = Modifier.padding(vertical = 24.dp))
+        return
+    }
+    LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+        items(items, key = { it.id }) { track ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).background(Panel, RoundedCornerShape(14.dp)).clickable { onPlay(track) }.padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(42.dp).background(Color(0xFF30234F), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.MusicNote, null, tint = Accent)
+                }
+                Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                    Text(track.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(track.artist, color = Muted, fontSize = 12.sp, maxLines = 1)
+                }
+                IconButton(onClick = { onFavorite(track.id) }) { Icon(if (track.id in favorites) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, null, tint = if (track.id in favorites) Accent else Muted) }
+                IconButton(onClick = { onAdd(track) }) { Icon(Icons.Rounded.Add, "Добавить в текущий список", tint = Muted) }
             }
         }
     }
