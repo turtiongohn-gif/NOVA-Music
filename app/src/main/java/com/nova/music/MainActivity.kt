@@ -163,6 +163,8 @@ private fun NovaMusicApp() {
                     TextButton(onClick = { tab = "Библиотека" }) { Text("Вся музыка") }
                 }
                 TrackList(tracks.take(8), favorites, onPlay = ::play, onFavorite = { id -> favorites = if (id in favorites) favorites - id else favorites + id }, onAdd = { playlist = playlist + it })
+                Spacer(Modifier.height(18.dp))
+                OnlineMusicSources()
             }
         }
 
@@ -195,6 +197,52 @@ private fun NovaMusicApp() {
             text = { OutlinedTextField(value = playlistName, onValueChange = { playlistName = it }, label = { Text("Название") }) },
             confirmButton = { TextButton(onClick = { if (playlistName.isNotBlank()) { savedPlaylists = savedPlaylists + (playlistName.trim() to playlist); playlistName = ""; showCreatePlaylist = false } }) { Text("Создать") } },
             dismissButton = { TextButton(onClick = { showCreatePlaylist = false }) { Text("Отмена") } })
+    }
+}
+
+
+@Composable
+private fun OnlineMusicSources() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var onlineQuery by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(22.dp)).padding(16.dp)) {
+        Text("ОНЛАЙН-МУЗЫКА", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+        Spacer(Modifier.height(6.dp))
+        Text("Ищи музыку в любимых сервисах", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = onlineQuery,
+            onValueChange = { onlineQuery = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("Трек или исполнитель") },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                focusedBorderColor = Accent, unfocusedBorderColor = Muted,
+                focusedLabelColor = Accent, unfocusedLabelColor = Muted, cursorColor = Accent
+            )
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(
+                onClick = {
+                    val url = "https://www.youtube.com/results?search_query=" + android.net.Uri.encode(onlineQuery)
+                    context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                },
+                enabled = onlineQuery.isNotBlank(), modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282238), contentColor = Color.White)
+            ) { Text("YouTube") }
+            Button(
+                onClick = {
+                    val url = "https://music.yandex.com/search?text=" + android.net.Uri.encode(onlineQuery)
+                    context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                },
+                enabled = onlineQuery.isNotBlank(), modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282238), contentColor = Color.White)
+            ) { Text("Яндекс Музыка") }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text("Открывает официальный сервис. Воспроизведение и подписка управляются в нём.", color = Muted, fontSize = 11.sp)
     }
 }
 
