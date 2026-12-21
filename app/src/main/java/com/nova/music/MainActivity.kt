@@ -204,7 +204,7 @@ private fun TrackList(items: List<Track>, favorites: Set<Long>, onPlay: (Track) 
         Text("Музыка не найдена. Разреши доступ к аудио или добавь файлы на устройство.", color = Muted, modifier = Modifier.padding(vertical = 24.dp))
         return
     }
-    LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
         items(items, key = { it.id }) { track ->
             Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).background(Panel, RoundedCornerShape(14.dp)).clickable { onPlay(track) }.padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(42.dp).background(Color(0xFF30234F), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
