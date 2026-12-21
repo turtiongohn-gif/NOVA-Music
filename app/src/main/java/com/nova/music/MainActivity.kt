@@ -105,7 +105,8 @@ private fun NovaMusicApp() {
     var current by remember { mutableStateOf<Track?>(null) }
     var playing by remember { mutableStateOf(false) }
     var permissionGranted by remember { mutableStateOf(false) }
-    var favorites by remember { mutableStateOf(setOf<Long>()) }
+    var favorites by remember { mutableStateOf(prefs.getStringSet("favorites", emptySet())?.mapNotNull { it.toLongOrNull() }?.toSet() ?: emptySet()) }
+    var playCounts by remember { mutableStateOf(prefs.getString("play_counts", "")?.split(",")?.mapNotNull { part -> val bits = part.split(":"); if (bits.size == 2) bits[0].toLongOrNull()?.let { id -> id to (bits[1].toIntOrNull() ?: 0) } else null }?.toMap() ?: emptyMap()) }
     var playlist by remember { mutableStateOf(listOf<Track>()) }
     var showCreatePlaylist by remember { mutableStateOf(false) }
     var playlistName by remember { mutableStateOf("") }
@@ -173,6 +174,8 @@ private fun NovaMusicApp() {
 
     fun play(track: Track) {
         current = track
+        playCounts = playCounts + (track.id to ((playCounts[track.id] ?: 0) + 1))
+        prefs.edit().putString("play_counts", playCounts.entries.joinToString(",") { entry -> entry.key.toString() + ":" + entry.value }).apply()
         val index = tracks.indexOf(track).coerceAtLeast(0)
         player?.setMediaItems(tracks.map { trackItem ->
             MediaItem.Builder().setMediaId(trackItem.id.toString()).setUri(trackItem.uri).setMediaMetadata(
@@ -184,6 +187,8 @@ private fun NovaMusicApp() {
     }
 
     val visibleTracks = tracks.filter { it.title.contains(query, true) || it.artist.contains(query, true) }
+    val genreTokens = profileGenres.split(",", ";", " ").map { it.trim().lowercase() }.filter { it.length > 2 }
+    val smartTracks = tracks.filter { it.id != current?.id }.sortedByDescending { track -> (if (track.id in favorites) 100 else 0) + (playCounts[track.id] ?: 0) * 12 + genreTokens.count { token -> track.title.contains(token, true) || track.artist.contains(token, true) } * 30 + (if (current != null && track.artist.equals(current?.artist, true)) 20 else 0) }.take(12)
     Column(Modifier.fillMaxSize().background(Night).padding(horizontal = 18.dp).animateContentSize(tween(420, easing = FastOutSlowInEasing))) {
         Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Column {
@@ -202,7 +207,7 @@ private fun NovaMusicApp() {
                     textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 16.sp),
                     decorationBox = { inner -> if (query.isEmpty()) Text("Название или исполнитель", color = Muted); inner() })
                 Spacer(Modifier.height(14.dp))
-                TrackList(visibleTracks, favorites, onPlay = ::play, onFavorite = { id -> favorites = if (id in favorites) favorites - id else favorites + id }, onAdd = { playlist = playlist + it })
+                TrackList(visibleTracks, favorites, onPlay = ::play, onFavorite = { id -> favorites = (if (id in favorites) favorites - id else favorites + id).also { updated -> prefs.edit().putStringSet("favorites", updated.map { it.toString() }.toSet()).apply() } }, onAdd = { playlist = playlist + it })
             }
             "Профиль" -> {
                 Text("Твой профиль", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
@@ -297,6 +302,17 @@ private fun NovaMusicApp() {
                     TextButton(onClick = { tab = "Библиотека" }) { Text("Вся музыка") }
                 }
                 TrackList(tracks.take(8), favorites, onPlay = ::play, onFavorite = { id -> favorites = if (id in favorites) favorites - id else favorites + id }, onAdd = { playlist = playlist + it })
+                Spacer(Modifier.height(18.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("УМНЫЙ ПОДБОР", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                        Text("Для тебя", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Text(smartTracks.size.toString() + " треков", color = Muted, fontSize = 11.sp)
+                }
+                Text("Учитывает любимое, частоту прослушивания и жанры из профиля.", color = Muted, fontSize = 11.sp)
+                Spacer(Modifier.height(8.dp))
+                TrackList(smartTracks, favorites, onPlay = ::play, onFavorite = { id -> favorites = (if (id in favorites) favorites - id else favorites + id).also { updated -> prefs.edit().putStringSet("favorites", updated.map { it.toString() }.toSet()).apply() } }, onAdd = { playlist = playlist + it })
                 Spacer(Modifier.height(18.dp))
                 OnlineMusicSources()
             }
