@@ -41,6 +41,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.border
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -205,7 +207,7 @@ private fun NovaMusicApp() {
             "Профиль" -> {
                 Text("Твой профиль", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(18.dp))
-                Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(22.dp)).padding(18.dp)) {
+                Column(Modifier.fillMaxWidth().glassSurface(RoundedCornerShape(22.dp)).padding(18.dp)) {
                     Box(Modifier.size(76.dp).background(Accent.copy(alpha = 0.18f), CircleShape), contentAlignment = Alignment.Center) {
                         Text(profileName.trim().take(1).uppercase().ifBlank { "N" }, color = Accent, fontSize = 32.sp, fontWeight = FontWeight.Bold)
                     }
@@ -223,7 +225,7 @@ private fun NovaMusicApp() {
             "Настройки" -> {
                 Text("Кастомизация", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(16.dp))
-                Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(20.dp)).padding(16.dp)) {
+                Column(Modifier.fillMaxWidth().glassSurface(RoundedCornerShape(20.dp)).padding(16.dp)) {
                     Text("Цвет акцента", color = Color.White, fontWeight = FontWeight.Bold)
                     listOf("Фиолетовый", "Синий", "Розовый", "Зелёный").forEach { choice ->
                         Row(Modifier.fillMaxWidth().clickable {
@@ -269,7 +271,7 @@ private fun NovaMusicApp() {
                 }
                 if (savedPlaylists.isEmpty()) Text("Добавляй треки через кнопку + в списке музыки.", color = Muted)
                 savedPlaylists.forEach { (name, songs) ->
-                    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).background(Panel, RoundedCornerShape(14.dp)).clickable { playlist = songs }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).glassSurface(RoundedCornerShape(14.dp)).clickable { playlist = songs }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.QueueMusic, null, tint = Accent)
                         Text("  $name · ${songs.size} трек(ов)", color = Color.White)
                     }
@@ -282,7 +284,7 @@ private fun NovaMusicApp() {
                 Text("ТВОЯ МУЗЫКА.", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
                 Text("ТВОИ ПРАВИЛА.", color = Accent, fontSize = 27.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(20.dp))
-                Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(24.dp)).padding(20.dp).animateContentSize(tween(500))) {
+                Column(Modifier.fillMaxWidth().glassSurface(RoundedCornerShape(24.dp)).padding(20.dp).animateContentSize(tween(500))) {
                     Text("NOVA PLAYER", color = Accent, letterSpacing = 2.sp, fontSize = 11.sp)
                     Spacer(Modifier.height(8.dp))
                     Text("Локальная музыка. Без лишнего.", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -302,7 +304,7 @@ private fun NovaMusicApp() {
 
         AnimatedVisibility(visible = current != null, enter = fadeIn(tween(350)) + slideInVertically(initialOffsetY = { it / 2 }, animationSpec = tween(420)) + scaleIn(initialScale = 0.96f), exit = fadeOut(tween(220))) {
             current?.let { track ->
-            Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp).background(Color(0xFF282238), RoundedCornerShape(18.dp)).padding(12.dp).animateContentSize()) {
+            Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp).glassSurface(RoundedCornerShape(18.dp)).padding(12.dp).animateContentSize()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(track.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
@@ -319,7 +321,7 @@ private fun NovaMusicApp() {
             }
         }
 
-        Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(20.dp)).padding(vertical = 10.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+        Row(Modifier.fillMaxWidth().glassSurface(RoundedCornerShape(20.dp)).padding(vertical = 10.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
             listOf("Главная" to Icons.Rounded.Home, "Поиск" to Icons.Rounded.Search, "Библиотека" to Icons.Rounded.LibraryMusic, "Профиль" to Icons.Rounded.Person, "Настройки" to Icons.Rounded.Settings).forEach { (name, icon) ->
                 val selected = tab == name
                 val navScale by animateFloatAsState(if (selected) 1.16f else 1f, tween(260), label = "navScale")
@@ -430,3 +432,23 @@ private fun AnimatedEqualizer(active: Boolean, tint: Color) {
         }
     }
 }
+
+
+private fun Modifier.glassSurface(shape: RoundedCornerShape): Modifier = this
+    .background(
+        Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = if (Night == Color(0xFF0B0B10)) 0.105f else 0.72f),
+                Accent.copy(alpha = if (Night == Color(0xFF0B0B10)) 0.075f else 0.10f),
+                Color.White.copy(alpha = if (Night == Color(0xFF0B0B10)) 0.035f else 0.48f)
+            )
+        ),
+        shape
+    )
+    .border(
+        width = 1.dp,
+        brush = Brush.linearGradient(
+            listOf(Color.White.copy(alpha = 0.34f), Accent.copy(alpha = 0.20f), Color.White.copy(alpha = 0.07f))
+        ),
+        shape = shape
+    )
